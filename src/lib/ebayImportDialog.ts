@@ -15,8 +15,6 @@ import {
 
 export interface EbayImportChoices {
   inventoryTypeId: string;
-  /** Photos per listing: 1 = the cover only. */
-  galleryMax: number;
 }
 export interface EbayImportDialogOpts {
   catalog: CatalogProduct[];
@@ -111,7 +109,6 @@ export function openEbayImportDialog(o: EbayImportDialogOpts) {
   const ebayType = o.invTypes?.find((t) => t.key === "ebay" || /ebay/i.test(t.name));
   const choices: EbayImportChoices = {
     inventoryTypeId: ebayType?.id || o.invTypes?.find((t) => t.key === "retail")?.id || o.invTypes?.[0]?.id || "",
-    galleryMax: num("tl-ebay-photos", 1),
   };
   let cleanTitles = ls.get("tl-ebay-clean") !== "0";
   let shortMerch = ls.get("tl-ebay-shortmerch") !== "0";
@@ -159,7 +156,7 @@ export function openEbayImportDialog(o: EbayImportDialogOpts) {
           <p class="tli-sec">Show</p>
           <div class="tle-chips" id="tle-groups"></div>
           <div class="tli-row" id="tle-filters" style="margin-top:.6rem;"></div>
-          <p class="tli-sec" style="margin-top:.9rem;">Price, photos, type</p>
+          <p class="tli-sec" style="margin-top:.9rem;">Price, type</p>
           <div class="tli-row" id="tle-defs"></div>
           <p class="tli-sec" style="margin-top:.9rem;">Categories for new listings</p>
           <div class="tli-row" id="tle-cats"></div>
@@ -291,7 +288,6 @@ export function openEbayImportDialog(o: EbayImportDialogOpts) {
       + sel("tle-step", "Round to", [[0, "No rounding"], [1, "Nearest $1"], [5, "Nearest $5"], [10, "Nearest $10"]].map(([v, l]) => `<option value="${v}"${price.step === v ? " selected" : ""}>${l}</option>`).join(""))
       + `<label title="Cheap items round to the nearest $1 instead (0 = off)">…but under $<input id="tle-small" type="number" min="0" max="500" step="1" value="${price.smallBelow}" style="width:4.5rem;" /> → $1</label>`
       + `<label class="chk" style="text-transform:none;letter-spacing:0;font-weight:600;" title="If rounding would land above the eBay price, round down instead"><input type="checkbox" id="tle-cap"${price.cap ? " checked" : ""} /> Never above the eBay price</label>`
-      + sel("tle-photos", "Photos", [[1, "1 (cover only)"], [3, "3"], [6, "6"], [12, "All (up to 12)"]].map(([v, l]) => `<option value="${v}"${choices.galleryMax === v ? " selected" : ""}>${l}</option>`).join(""), "Photos copied from each eBay listing onto its new listing")
       + (o.invTypes?.length ? sel("tle-type", "Inventory type", o.invTypes.map((t) => `<option value="${esc(t.id)}"${t.id === choices.inventoryTypeId ? " selected" : ""}>${esc((t.icon ? t.icon + " " : "") + t.name)}</option>`).join("")) : "")
       + `<label class="chk" style="text-transform:none;letter-spacing:0;font-weight:600;" title="Games take eBay's Game Name (plus any edition in the listing title); other items use the listing title less the seller's search words. Off = the eBay listing title as is. Either way the eBay listing title goes into the description."><input type="checkbox" id="tle-clean"${cleanTitles ? " checked" : ""} /> Titles from eBay's game data</label>`
       + (cleanTitles ? `<label class="chk" style="text-transform:none;letter-spacing:0;font-weight:600;" title="Merch / toys: game + character + type from eBay's item specifics (“Splatoon 3 Judd & Li'l Judd Alarm Clock”) — only when those words are in the listing title and it isn't a set; otherwise the trimmed listing title"><input type="checkbox" id="tle-short"${shortMerch ? " checked" : ""} /> Short merch titles</label>` : "");
@@ -331,7 +327,6 @@ export function openEbayImportDialog(o: EbayImportDialogOpts) {
       case "tle-step": price.step = +t.value || 0; ls.set("tl-ebay-step", String(price.step)); return rerender();
       case "tle-small": price.smallBelow = Math.max(0, Math.round(+t.value) || 0); ls.set("tl-ebay-small", String(price.smallBelow)); return rerender();
       case "tle-cap": price.cap = t.checked; ls.set("tl-ebay-cap", t.checked ? "1" : "0"); return rerender();
-      case "tle-photos": choices.galleryMax = +t.value || 1; ls.set("tl-ebay-photos", String(choices.galleryMax)); return;
       case "tle-type": choices.inventoryTypeId = t.value; return rebuild();
       case "tle-clean": cleanTitles = t.checked; ls.set("tl-ebay-clean", t.checked ? "1" : "0"); return rebuild();
       case "tle-short": shortMerch = t.checked; ls.set("tl-ebay-shortmerch", t.checked ? "1" : "0"); return rebuild();

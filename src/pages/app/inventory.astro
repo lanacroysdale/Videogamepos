@@ -4353,10 +4353,10 @@ const posData = {
         let staged: { results: any[]; newProducts: any[] };
         try { staged = await stageOntoDraft(rows, payload, progress, "your eBay store"); }
         catch (e: any) {
-          if (e?.staged) { ebayMediaInBackground(ebayJobs(rows, e.staged.results), ch.galleryMax); upcFillInBackground(touchedListings(e.staged.results)); }
+          if (e?.staged) { ebayMediaInBackground(ebayJobs(rows, e.staged.results)); upcFillInBackground(touchedListings(e.staged.results)); }
           throw e;
         }
-        ebayMediaInBackground(ebayJobs(rows, staged.results), ch.galleryMax);
+        ebayMediaInBackground(ebayJobs(rows, staged.results));
         upcFillInBackground(touchedListings(staged.results));
       },
     });
@@ -4377,14 +4377,14 @@ const posData = {
   // item specifics (brand, year, franchise / series, genre, character) — only
   // what the listing is missing. A few at a time; if the tab closes, "📷 Fill
   // from eBay" picks up the rest.
-  async function ebayMediaInBackground(jobs: { productId: string; legacyItemId: string }[], galleryMax: number) {
+  async function ebayMediaInBackground(jobs: { productId: string; legacyItemId: string }[]) {
     if (!jobs.length) return;
     let done = 0, failed = 0;
     const CONC = 3;
     for (let i = 0; i < jobs.length; i += CONC) {
       await Promise.all(jobs.slice(i, i + CONC).map(async (job) => {
         try {
-          const r = await fetch("/api/pos/ebay-import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "media", ...job, galleryMax }) });
+          const r = await fetch("/api/pos/ebay-import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "media", ...job }) });
           const j = await r.json();
           if (!r.ok || !j.ok) { failed++; return; }
           const p = items.find((x: any) => x.id === job.productId);
@@ -4402,9 +4402,8 @@ const posData = {
   document.getElementById("ebay-media")?.addEventListener("click", async () => {
     const todo = items.filter((p: any) => p.ebayId && (!p.imageUrl || !p.franchise));
     if (!todo.length) { toast("✓ Every eBay listing has a photo and details"); return; }
-    const photos = Number((() => { try { return localStorage.getItem("tl-ebay-photos"); } catch { return null; } })()) || 1;
-    if (!confirm(`Copy photos and details from eBay for ${todo.length} listing${todo.length === 1 ? "" : "s"} missing them? Only empty fields are filled (${photos === 1 ? "cover photo only" : `up to ${photos} photos`}). Keep this tab open.`)) return;
-    ebayMediaInBackground(todo.map((p: any) => ({ productId: p.id, legacyItemId: p.ebayId })), photos);
+    if (!confirm(`Copy photos and details from eBay for ${todo.length} listing${todo.length === 1 ? "" : "s"} missing them? Only empty fields are filled (cover photo only). Keep this tab open.`)) return;
+    ebayMediaInBackground(todo.map((p: any) => ({ productId: p.id, legacyItemId: p.ebayId })));
   });
 
   render();

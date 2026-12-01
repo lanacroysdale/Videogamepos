@@ -96,12 +96,6 @@ function supabasePathOf(url: string): string | null {
   try { return decodeURIComponent(url.slice(SUPABASE_PREFIX.length).split(/[?#]/)[0]) || null; } catch { return null; }
 }
 
-/** The bucket path when `url` is one of our stored images, else null. (Once
- * on R2, an old Supabase address maps to the same path — the move keeps paths.) */
-export function imagePathOf(url: string): string | null {
-  return R2 ? (R2.keyOf(url) ?? supabasePathOf(url)) : supabasePathOf(url);
-}
-
 /**
  * A URL about to be saved, with an old Supabase image address swapped for its
  * R2 one once R2 is on and R2 has that file. A POS tab opened before the move
