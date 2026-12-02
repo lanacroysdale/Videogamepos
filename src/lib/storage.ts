@@ -39,37 +39,3 @@ export async function listGallery(admin: any, productId: string): Promise<string
     .filter((f: any) => f.name && !f.name.startsWith("."))
     .map((f: any) => imageBucket(admin).getPublicUrl(`${folder}/${f.name}`).data.publicUrl);
 }
-
-// Copy up to `max` images into the product's gallery folder, named 00,01,…
-// (zero-padded so listing them back preserves order). Returns the count copied.
-export async function copyGallery(
-  admin: any,
-  urls: string[],
-  productId: string,
-  max = 16,
-): Promise<number> {
-  const folder = galleryFolder(productId);
-  const list = urls.slice(0, max);
-  let copied = 0;
-  // Small concurrency keeps it quick without hammering eBay/storage.
-  const CONC = 3;
-  for (let i = 0; i < list.length; i += CONC) {
-    const batch = list.slice(i, i + CONC).map(async (url, j) => {
-      const name = String(i + j).padStart(2, "0");
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          const res = await fetch(url);
-          if (!res.ok) { await sleep(400); continue; }
-          const ct = res.headers.get("content-type") || "image/jpeg";
-          const bytes = new Uint8Array(await res.arrayBuffer());
-          const { error } = await imageBucket(admin)
-            .upload(`${folder}/${name}.${extFor(ct)}`, bytes, { contentType: ct, upsert: true });
-          if (!error) { copied++; return; }
-          await sleep(400);
-        } catch { await sleep(500); }
-      }
-    });
-    await Promise.all(batch);
-  }
-  return copied;
-}

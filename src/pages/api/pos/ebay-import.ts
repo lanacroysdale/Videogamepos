@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { createSupabaseAdminClient } from "../../../lib/supabase";
 import { fetchAll } from "../../../lib/fetchAll";
-import { copyImageToStorage, copyGallery, listGallery } from "../../../lib/storage";
+import { copyImageToStorage } from "../../../lib/storage";
 import {
   ebayConfigured, ebaySeller, extractItemId, getItem, listSellerItems, listSellerStore, mapItem, storeListingDetails,
   listingFromItem, isOwnListing, shippingCents, ebayItemUrl, type MappedItem,
@@ -27,14 +27,13 @@ const resolveCat = (m: Map<string, string>, name: string) =>
   m.get(name.toLowerCase()) || m.get("video games") || [...m.values()][0] || null;
 
 // Persist a mapped eBay item onto a product + variant that already exist.
-// Copies the primary photo + image gallery into our storage, fills metadata,
-// tags the eBay id. `galleryMax` caps how many gallery photos to copy. Never
-// touches the region: on the paste-a-listing path staff chose it in the form.
-async function attachMedia(admin: any, productId: string, variantId: string | null, mi: MappedItem, galleryMax = 16) {
+// Copies the primary photo into our storage, fills metadata, tags the eBay id.
+// One photo per listing: the cover only, never the eBay gallery (owner's call,
+// Dec 2026 — extra photos were most of the storage). Never touches the region:
+// on the paste-a-listing path staff chose it in the form.
+async function attachMedia(admin: any, productId: string, variantId: string | null, mi: MappedItem) {
   let imageUrl: string | null = null;
   if (mi.primaryImage) imageUrl = await copyImageToStorage(admin, mi.primaryImage, "ebay");
-  // Full gallery → per-product folder (the PDP lists it; no DB column needed).
-  if (mi.images.length && galleryMax > 0) await copyGallery(admin, mi.images, productId, galleryMax);
 
   // Add the eBay tag; never drop the listing's other tags (pricecharting:…).
   const { data: cur } = await admin.from("products").select("tags").eq("id", productId).maybeSingle();
@@ -54,7 +53,7 @@ async function attachMedia(admin: any, productId: string, variantId: string | nu
 
 // Import a single eBay listing as a product + variant (with media). Skips if
 // already imported (tagged). Used by both the single-id path and bulk.
-async function importOne(admin: any, cats: Map<string, string>, legacyId: string, galleryMax: number) {
+async function importOne(admin: any, cats: Map<string, string>, legacyId: string) {
   const { data: existing } = await admin.from("products")
     .select("id").contains("tags", [`ebay:${legacyId}`]).maybeSingle();
   if (existing) return { skipped: true as const };
@@ -82,7 +81,7 @@ async function importOne(admin: any, cats: Map<string, string>, legacyId: string
     quantity: 1,
   }).select("id").single();
 
-  const imageUrl = await attachMedia(admin, prod.id, variant?.id || null, mi, galleryMax);
+  const imageUrl = await attachMedia(admin, prod.id, variant?.id || null, mi);
   return { created: true as const, title: mi.title, imageUrl, priceCents: mi.priceCents };
 }
 
@@ -255,7 +254,6 @@ export const POST: APIRoute = async ({ locals, request }) => {
       if (!isManager) return json({ error: "Managers only" }, 403);
       const legacyId = String(b.legacyItemId || "");
       if (!b.productId || !/^\d{9,15}$/.test(legacyId)) return json({ error: "productId and legacyItemId required" }, 400);
-      const galleryMax = Math.max(0, Math.min(12, Math.round(Number(b.galleryMax ?? 0)) || 0));
       // products.character ships with migration 20261006000001 — left alone until then.
       const hasCharacter = !(await admin.from("products").select("character").limit(1)).error;
       const { data: prod } = await admin.from("products")
@@ -271,11 +269,8 @@ export const POST: APIRoute = async ({ locals, request }) => {
         imageUrl = await copyImageToStorage(admin, mi.primaryImage, "ebay");
         if (imageUrl) patch.image_url = imageUrl;
       }
-      // "1 photo" = the cover only. More → the gallery (its first photo is the
-      // cover), unless the listing already has one.
-      let gallery = 0;
-      if (galleryMax > 1 && mi.images.length > 1 && !(await listGallery(admin, prod.id)).length)
-        gallery = await copyGallery(admin, mi.images, prod.id, galleryMax);
+      // The cover only — no gallery photos (see attachMedia).
+      const gallery = 0;
       // The listing's title is eBay's game data (Game Name); the eBay listing
       // title leads the description, then the eBay description itself.
       const desc = [mi.title, mi.description].filter(Boolean).join("\n\n").slice(0, 3200);
@@ -334,7 +329,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
       const legacyId = String(b.legacyItemId || extractItemId(b.input || "") || "");
       if (!legacyId) return json({ error: "legacyItemId required" }, 400);
       const cats = await categoryMap(admin);
-      const r = await importOne(admin, cats, legacyId, Math.max(0, Number(b.galleryMax ?? 6)));
+      const r = await importOne(admin, cats, legacyId);
       return json({ ok: true, ...r });
     }
 

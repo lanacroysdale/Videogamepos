@@ -3,8 +3,7 @@ import { lookup } from "node:dns/promises";
 import { attachUpcs, upcTablesReady } from "../../../lib/upcFinder";
 import { canonicalUpc, upcForms } from "../../../lib/upcMatch";
 import { norm } from "../../../lib/collectionImport";
-import { galleryFolder } from "../../../lib/storage";
-import { imageBucket, imagePathOf } from "../../../lib/imageBucket";
+import { imageBucket } from "../../../lib/imageBucket";
 import { createSupabaseAdminClient } from "../../../lib/supabase";
 import { aiSettings, aiStatus, callAI } from "../../../lib/ai";
 import { PLATFORM_ALIASES, resolveStaticPlatform } from "../../../lib/smartSearch";
@@ -360,29 +359,11 @@ export const POST: APIRoute = async ({ locals, request }) => {
         codes = { added: r.added, conflicts: r.conflicts };
       } catch (e: any) { codes.conflicts.push(String(e?.message || e)); }
     }
-    // Last: the photo — the main one when the listing has none; for a price
-    // guide on a listing that has one, an extra gallery photo (once per
-    // picture: market_prices remembers which it added).
+    // Last: the photo — the main one, only when the listing has none. One
+    // photo per listing: a price guide never adds an extra gallery photo
+    // (owner's call, Dec 2026).
     let imageUrl: string | null = prod.image_url || null;
-    let galleryAdded: string | null = null;
-    // (PriceCharting's own image server only — never a picture from elsewhere.)
-    const pcImg = reference ? (Array.isArray(s.images) ? s.images : []).map(publicUrl).find((u: string) => u && isPriceChartingImage(u)) : "";
-    if (imageUrl && pcImg && market && mpCol && market.img !== pcImg) {
-      // The shop shows the gallery INSTEAD of the main photo once there is one:
-      // an empty gallery first gets the listing's own photo as #00, so the
-      // PriceCharting one is truly the second. (Can't copy it → no gallery add.)
-      // (A listing that fails isn't an empty gallery — #00 would land on a real photo.)
-      const { data: have, error: listErr } = await imageBucket(admin).list(galleryFolder(productId), { limit: 100 });
-      const ready = !listErr && ((have?.length ?? 0) > 0 || !!(await copyIntoGallery(admin, imageUrl, productId, "00")));
-      const next = ready ? await nextGalleryName(admin, productId) : null;
-      if (next) {
-        galleryAdded = await copyExternalImage(admin, pcImg, (ext) => `${galleryFolder(productId)}/${next}.${ext}`);
-        if (galleryAdded) {
-          market.img = pcImg;
-          await admin.from("products").update({ market_prices: market }).eq("id", productId);
-        }
-      }
-    }
+    const galleryAdded: string | null = null;
     if (!imageUrl) {
       const deadline = Date.now() + 20_000;
       for (const img of (Array.isArray(s.images) ? s.images : [s.image]).map(publicUrl).filter((u: string) => u && (!reference || isPriceChartingImage(u))).slice(0, 3)) {
@@ -502,27 +483,6 @@ function isPriceChartingImage(u: string): boolean {
     const x = new URL(u);
     return x.protocol === "https:" && ((x.hostname === "storage.googleapis.com" && x.pathname.startsWith("/images.pricecharting.com/")) || /(^|\.)pricecharting\.com$/i.test(x.hostname));
   } catch { return false; }
-}
-
-// The listing's own main photo into its gallery as `name` — copied inside our
-// bucket when it's ours, else fetched (same checks as any image).
-async function copyIntoGallery(admin: any, imageUrl: string, productId: string, name: string): Promise<boolean> {
-  const from = imagePathOf(imageUrl);
-  if (from) {
-    const ext = (from.match(/\.(jpe?g|png|webp|gif)$/i)?.[1] || "jpg").toLowerCase();
-    const { error } = await imageBucket(admin).copy(from, `${galleryFolder(productId)}/${name}.${ext}`);
-    if (!error) return true;
-  }
-  return !!(await copyExternalImage(admin, imageUrl, (ext) => `${galleryFolder(productId)}/${name}.${ext}`));
-}
-
-// The next gallery file name ("00", "01"…) — the shop lists the folder by name.
-// null when the folder can't be listed (don't guess a name that may be taken).
-async function nextGalleryName(admin: any, productId: string): Promise<string | null> {
-  const { data, error } = await imageBucket(admin).list(galleryFolder(productId), { limit: 100 });
-  if (error) return null;
-  const nums = ((data ?? []) as any[]).map((f) => parseInt(String(f.name), 10)).filter((n) => Number.isFinite(n));
-  return String(nums.length ? Math.max(...nums) + 1 : 0).padStart(2, "0");
 }
 
 // Every address the name resolves to is a public one (not private, loopback,
